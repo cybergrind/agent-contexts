@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reddit YouTube Embed Links
 // @namespace    http://tampermonkey.net/
-// @version      2026-04-28.12
+// @version      2026-12-09.1
 // @description  Add clickable full YouTube links below embedded YouTube videos on Reddit.
 // @author       You
 // @match        https://reddit.com/*
@@ -19,7 +19,7 @@
 
     const LINK_CLASS = 'tm-youtube-embed-link';
     const PROCESSED_ATTR = 'data-tm-youtube-link-added';
-    const VERSION = '2026-04-28.12';
+    const VERSION = '2026-12-09.1';
     const LINK_SELECTOR = `.${LINK_CLASS}`;
     const OBSERVED_ROOTS = new WeakSet();
     const YOUTUBE_URL_RE = /(?:https?:)?\/\/(?:www\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)\/[^\s"'<>\\]+/gi;
@@ -239,10 +239,46 @@
             border: '0',
             boxSizing: 'border-box',
             pointerEvents: 'auto',
+            // Feed cards put an absolutely positioned "open post" overlay over the card;
+            // lift the link above it so the click actually lands on the link.
+            position: 'relative',
+            zIndex: '100',
+            cursor: 'pointer',
         });
 
         return link;
     }
+
+    function findOurLink(event) {
+        const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+        return path.find((node) => node instanceof HTMLElement && node.matches?.(LINK_SELECTOR)) || null;
+    }
+
+    function handleLinkClick(event) {
+        const link = findOurLink(event);
+        if (!link) {
+            return;
+        }
+
+        // Keep Reddit's post-card click handlers from turning this into a post navigation.
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+
+        const url = link.dataset.youtubeUrl || link.href;
+        const isPlainLeftClick = event.type === 'click'
+            && event.button === 0
+            && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+
+        if (isPlainLeftClick) {
+            event.preventDefault();
+            window.open(url, '_blank', 'noopener,noreferrer');
+        }
+        // Middle/modified clicks: let the browser's native anchor behavior handle it.
+    }
+
+    // Capture phase on window runs before Reddit's document/element listeners.
+    window.addEventListener('click', handleLinkClick, true);
+    window.addEventListener('auxclick', handleLinkClick, true);
 
     function getInsertionTarget(element) {
         const currentRoot = element.getRootNode();
